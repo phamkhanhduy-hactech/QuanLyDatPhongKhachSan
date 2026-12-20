@@ -1,0 +1,99 @@
+-- 1. Danh sách phòng kèm loại phòng và giá
+SELECT p.MaPhong, p.SoPhong, p.Tang, p.TrangThai, l.TenLoai, l.GiaPhong, l.SoNguoiToiDa
+FROM PHONG p
+JOIN LOAIPHONG l ON l.MaLoai = p.MaLoai;
+
+-- 2. Các phòng đang trống
+SELECT p.SoPhong, p.Tang, l.TenLoai, l.GiaPhong
+FROM PHONG p
+JOIN LOAIPHONG l ON l.MaLoai = p.MaLoai
+WHERE p.TrangThai = N'Trống';
+
+-- 3. Hóa đơn kèm tên khách, nhân viên lập, số phòng và số đêm ở
+SELECT h.MaHD, k.HoTen AS KhachHang, nv.HoTen AS NhanVienLap, p.SoPhong,
+       h.NgayNhan, h.NgayTra, DATEDIFF(DAY, h.NgayNhan, h.NgayTra) AS SoDem,
+       h.TongTien, h.TrangThaiThanhToan
+FROM HOADON h
+JOIN KHACHHANG k ON k.MaKH = h.MaKH
+JOIN NHANVIEN nv ON nv.MaNV = h.MaNV
+JOIN PHONG p     ON p.MaPhong = h.MaPhong;
+
+-- 4. Chi tiết dịch vụ của một hóa đơn (ví dụ hóa đơn số 2)
+SELECT ct.MaCT, ct.NgaySuDung, dv.TenDV, cd.SoLuong, cd.DonGia, cd.ThanhTien
+FROM CHITIETHOADON ct
+JOIN CHITIET_DICHVU cd ON cd.MaCT = ct.MaCT
+JOIN DICHVU dv         ON dv.MaDV = cd.MaDV
+WHERE ct.MaHD = 2;
+
+-- 5. Doanh thu theo tháng (chỉ tính hóa đơn đã thanh toán)
+SELECT YEAR(NgayTra) AS Nam, MONTH(NgayTra) AS Thang, SUM(TongTien) AS DoanhThu
+FROM HOADON
+WHERE TrangThaiThanhToan = N'Đã thanh toán'
+GROUP BY YEAR(NgayTra), MONTH(NgayTra)
+ORDER BY Nam, Thang;
+
+-- 6. Doanh thu theo loại phòng
+SELECT l.TenLoai, COUNT(h.MaHD) AS SoHoaDon, SUM(h.TongTien) AS TongTien
+FROM LOAIPHONG l
+LEFT JOIN PHONG p  ON p.MaLoai = l.MaLoai
+LEFT JOIN HOADON h ON h.MaPhong = p.MaPhong
+GROUP BY l.TenLoai;
+
+-- 7. Dịch vụ được dùng nhiều nhất
+SELECT dv.TenDV, SUM(cd.SoLuong) AS TongSoLuong, SUM(cd.ThanhTien) AS TongTien
+FROM DICHVU dv
+LEFT JOIN CHITIET_DICHVU cd ON cd.MaDV = dv.MaDV
+GROUP BY dv.TenDV
+ORDER BY TongSoLuong DESC;
+
+-- 8. Voucher còn hiệu lực hôm nay
+SELECT MaCode, TenVoucher, LoaiGiam, GiaTriGiam, NgayKetThuc, SoLuong - DaDung AS ConLai
+FROM VOUCHER
+WHERE TrangThai = N'Hoạt động'
+  AND CAST(GETDATE() AS DATE) BETWEEN NgayBatDau AND NgayKetThuc
+  AND DaDung < SoLuong;
+
+-- 9. Đối chiếu TongTien đã lưu với số tính lại từ chi tiết và voucher
+SELECT h.MaHD, h.TongTien AS TongTienDaLuu,
+       (h.TienPhong + ISNULL(d.TienDV, 0))
+       - ISNULL(CASE v.LoaiGiam
+                    WHEN N'PhanTram' THEN (h.TienPhong + ISNULL(d.TienDV, 0)) * v.GiaTriGiam / 100
+                    WHEN N'SoTien'   THEN v.GiaTriGiam
+                END, 0) AS TongTienTinhLai
+FROM HOADON h
+LEFT JOIN VOUCHER v ON v.MaVoucher = h.MaVoucher
+LEFT JOIN (SELECT ct.MaHD, SUM(cd.ThanhTien) AS TienDV
+           FROM CHITIETHOADON ct
+           JOIN CHITIET_DICHVU cd ON cd.MaCT = ct.MaCT
+           GROUP BY ct.MaHD) d ON d.MaHD = h.MaHD;
+
+-- 10. Số hóa đơn và doanh thu của từng nhân viên
+SELECT nv.MaNV, nv.HoTen, COUNT(h.MaHD) AS SoHoaDon, ISNULL(SUM(h.TongTien), 0) AS TongTien
+FROM NHANVIEN nv
+LEFT JOIN HOADON h ON h.MaNV = nv.MaNV
+GROUP BY nv.MaNV, nv.HoTen;
+
+-- 11. Lịch sử lưu trú của một khách (tìm theo CCCD)
+SELECT k.HoTen, p.SoPhong, h.NgayNhan, h.NgayTra, h.TongTien
+FROM KHACHHANG k
+JOIN HOADON h ON h.MaKH = k.MaKH
+JOIN PHONG p  ON p.MaPhong = h.MaPhong
+WHERE k.CCCD = '001203012345'
+ORDER BY h.NgayNhan DESC;
+
+-- 12. Các hóa đơn chưa thanh toán và tổng tiền còn nợ
+SELECT h.MaHD, k.HoTen, h.TongTien
+FROM HOADON h
+JOIN KHACHHANG k ON k.MaKH = h.MaKH
+WHERE h.TrangThaiThanhToan = N'Chưa thanh toán';
+
+SELECT ISNULL(SUM(TongTien), 0) AS TongNo
+FROM HOADON
+WHERE TrangThaiThanhToan = N'Chưa thanh toán';
+
+-- 13. Kiểm tra đăng nhập (trả về 1 dòng nếu đúng tài khoản và mật khẩu)
+SELECT tk.MaTK, tk.VaiTro, nv.HoTen
+FROM TAIKHOAN tk
+JOIN NHANVIEN nv ON nv.MaNV = tk.MaNV
+WHERE tk.TenDangNhap = 'tuanpm' AND tk.MatKhau = '123456';
+GO
